@@ -143,6 +143,52 @@ describe "Code gen: dispatch of types that are never instantiated" do
     run(code).to_i.should eq(2)
   end
 
+  it "considers a class instantiated when a pointer is cast to it" do
+    code = <<-CRYSTAL
+      class Baz
+        def foo
+          x = 2
+          x &+ 2
+        end
+      end
+
+      struct Nil
+        def foo
+          0
+        end
+      end
+
+      class Holder
+        def initialize(@foo : Baz?)
+        end
+
+        def foo
+          @foo
+        end
+      end
+
+      memory = Pointer(Int32).malloc(4_u64)
+      Holder.new(memory.as(Baz)).foo.foo
+      CRYSTAL
+
+    generates?(code, "Baz#foo").should be_true
+    run(code).to_i.should eq(4)
+  end
+
+  it "considers a class instantiated when its type id is used" do
+    code = <<-CRYSTAL
+      #{HIERARCHY}
+
+      memory = Pointer(Int32).malloc(4_u64)
+      memory.value = Baz.crystal_instance_type_id
+      Bar.new
+      memory.as(Foo).foo
+      CRYSTAL
+
+    generates?(code, "Baz#foo").should be_true
+    run(code).to_i.should eq(4)
+  end
+
   it "considers a class instantiated when pre-initialized" do
     code = <<-CRYSTAL
       #{HIERARCHY}

@@ -79,17 +79,23 @@ module Crystal
     # Returns `false` if no value of this type can exist at runtime, because
     # the program never creates an instance of it (nor of any type it covers).
     #
-    # Only reference classes are tracked: an instance of a class comes into
-    # existence through the `allocate` or `pre_initialize` primitives, or as a
-    # string literal, because nothing else writes the type id of a class into
-    # memory. Values of every other kind of type can exist without any of
-    # those, so they are always considered instantiable.
+    # Only reference classes are tracked. An instance of a class comes into
+    # existence when:
     #
-    # Casting a pointer to a class doesn't count: the runtime does that all
-    # the time to get back objects that went through C (exceptions, callback
-    # data), which would keep whole hierarchies like `IO` and `Exception`
-    # alive. Memory that gets a type id written by hand and is then cast to
-    # that class is the one thing this misses.
+    # * it's allocated with the `allocate` or `pre_initialize` primitives
+    # * its type id is written to memory by hand, which needs
+    #   `Class#crystal_instance_type_id`
+    # * a pointer is cast to that exact class
+    # * it's a string literal
+    #
+    # Values of every other kind of type can exist without any of those, so
+    # they are always considered instantiable.
+    #
+    # Casting a pointer to a class doesn't make its subclasses instantiable.
+    # The runtime does that all the time to get back objects that went
+    # through C (exceptions, callback data), which would keep whole
+    # hierarchies like `IO` and `Exception` alive, and memory that has no
+    # type id written to it can't act as an instance of a subclass anyway.
     #
     # The answer is only final once the semantic phase is over. Codegen uses
     # it to skip the branches of a multidispatch that can never be taken.
@@ -101,8 +107,8 @@ module Crystal
     # *subclasses* is `true` the same is recorded for all of its subclasses,
     # including those not known yet.
     #
-    # Wrapper types (unions, aliases, virtual types...) forward this to the
-    # types they stand for.
+    # Wrapper types (pointers, unions, aliases, virtual types...) forward this
+    # to the types they hold or stand for.
     def mark_instantiated(subclasses : Bool = false) : Nil
     end
 
@@ -2434,7 +2440,7 @@ module Crystal
     end
 
     def mark_instantiated(subclasses : Bool = false) : Nil
-      element_type.mark_instantiated(true)
+      element_type.mark_instantiated(subclasses)
     end
 
     def var
@@ -2481,7 +2487,7 @@ module Crystal
     end
 
     def mark_instantiated(subclasses : Bool = false) : Nil
-      element_type.mark_instantiated(true)
+      element_type.mark_instantiated(subclasses)
     end
 
     def var
@@ -3643,7 +3649,7 @@ module Crystal
     end
 
     def mark_instantiated(subclasses : Bool = false) : Nil
-      base_type.mark_instantiated(true)
+      base_type.mark_instantiated(subclasses)
     end
 
     include InstanceVarContainer

@@ -2459,6 +2459,10 @@ module Crystal
       case node.name
       when "pre_initialize"
         return visit_pre_initialize node
+      when "class_crystal_instance_type_id"
+        # A type id can be written to memory by hand to make an instance, as
+        # `WeakRef.allocate` and `String.new` do
+        scope.instance_type.mark_instantiated(subclasses: scope.instance_type.virtual?)
       end
 
       # If the method where this primitive is defined has a return type, use it
@@ -2566,7 +2570,7 @@ module Crystal
           end
         end
 
-        instance_type.mark_instantiated
+        instance_type.mark_instantiated(subclasses: instance_type.virtual?)
         node.type = instance_type
       end
     end
@@ -2612,7 +2616,7 @@ module Crystal
         end
         node.type = @program.nil_type
       else
-        instance_type.mark_instantiated
+        instance_type.mark_instantiated(subclasses: instance_type.virtual?)
         node.type = instance_type
       end
 

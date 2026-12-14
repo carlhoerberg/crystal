@@ -482,6 +482,13 @@ module Crystal
         end
       end
 
+      # Memory that is cast to a class is an instance of it even if it was
+      # never allocated as such. That only goes for the exact class: without
+      # a type id it can't work as an instance of a subclass.
+      if obj_type && (obj_type.pointer? || to_type.pointer?)
+        to_type.mark_instantiated
+      end
+
       @upcast = false
 
       if obj_type && !(obj_type.pointer? || to_type.pointer?)
@@ -545,6 +552,13 @@ module Crystal
         if to_type_instance_type.is_a?(GenericType)
           raise "can't cast #{obj_type} to #{to_type_instance_type}"
         end
+      end
+
+      # Memory that is cast to a class is an instance of it even if it was
+      # never allocated as such. That only goes for the exact class: without
+      # a type id it can't work as an instance of a subclass.
+      if obj_type && (obj_type.pointer? || to_type.pointer?)
+        to_type.mark_instantiated
       end
 
       @upcast = false
