@@ -80,10 +80,16 @@ module Crystal
     # the program never creates an instance of it (nor of any type it covers).
     #
     # Only reference classes are tracked: an instance of a class comes into
-    # existence through the `allocate` or `pre_initialize` primitives, as a
-    # string literal, or through a pointer cast (see `#mark_instantiated`).
-    # Values of every other kind of type can exist without any of those, so
-    # they are always considered instantiable.
+    # existence through the `allocate` or `pre_initialize` primitives, or as a
+    # string literal, because nothing else writes the type id of a class into
+    # memory. Values of every other kind of type can exist without any of
+    # those, so they are always considered instantiable.
+    #
+    # Casting a pointer to a class doesn't count: the runtime does that all
+    # the time to get back objects that went through C (exceptions, callback
+    # data), which would keep whole hierarchies like `IO` and `Exception`
+    # alive. Memory that gets a type id written by hand and is then cast to
+    # that class is the one thing this misses.
     #
     # The answer is only final once the semantic phase is over. Codegen uses
     # it to skip the branches of a multidispatch that can never be taken.
@@ -95,9 +101,8 @@ module Crystal
     # *subclasses* is `true` the same is recorded for all of its subclasses,
     # including those not known yet.
     #
-    # Wrapper types (pointers, static arrays, tuples, unions...) forward this
-    # to the types they hold, so that reinterpreting memory with a pointer cast
-    # marks every class that might be read out of that memory.
+    # Wrapper types (unions, aliases, virtual types...) forward this to the
+    # types they stand for.
     def mark_instantiated(subclasses : Bool = false) : Nil
     end
 
@@ -3640,6 +3645,7 @@ module Crystal
     def mark_instantiated(subclasses : Bool = false) : Nil
       base_type.mark_instantiated(true)
     end
+
     include InstanceVarContainer
     include ClassVarContainer
 

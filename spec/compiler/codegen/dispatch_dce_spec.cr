@@ -120,46 +120,27 @@ describe "Code gen: dispatch of types that are never instantiated" do
     run(code).to_i.should eq(4)
   end
 
-  it "considers a class instantiated when a pointer is cast to it" do
+  it "dispatches on an instance that went through a pointer cast" do
     code = <<-CRYSTAL
       #{HIERARCHY}
 
-      memory = Pointer(Int32).malloc(4_u64)
-      memory.value = Baz.crystal_instance_type_id
-      Holder.new(Bar.new)
-      Holder.new(memory.as(Baz)).foo.foo
+      Bar.new
+      Baz.new.as(Void*).as(Foo).foo
       CRYSTAL
 
     generates?(code, "Baz#foo").should be_true
     run(code).to_i.should eq(4)
   end
 
-  it "considers subclasses instantiated when a pointer is cast to their superclass" do
+  it "doesn't consider a class instantiated because a pointer is cast to its superclass" do
     code = <<-CRYSTAL
       #{HIERARCHY}
 
-      memory = Pointer(Int32).malloc(4_u64)
-      memory.value = Baz.crystal_instance_type_id
-      Bar.new
-      memory.as(Foo).foo
+      Bar.new.as(Void*).as(Foo).foo
       CRYSTAL
 
-    generates?(code, "Baz#foo").should be_true
-    run(code).to_i.should eq(4)
-  end
-
-  it "considers a class instantiated when read through a casted pointer" do
-    code = <<-CRYSTAL
-      #{HIERARCHY}
-
-      memory = Pointer(Int32).malloc(4_u64)
-      memory.value = Baz.crystal_instance_type_id
-      Bar.new
-      pointerof(memory).as(Pointer(Foo)).value.foo
-      CRYSTAL
-
-    generates?(code, "Baz#foo").should be_true
-    run(code).to_i.should eq(4)
+    generates?(code, "Baz#foo").should be_false
+    run(code).to_i.should eq(2)
   end
 
   it "considers a class instantiated when pre-initialized" do

@@ -296,6 +296,7 @@ module Crystal
 
       !(typed_fun?(@main_mod, RAISE_CAST_FAILED_NAME) && typed_fun?(@main_mod, RAISE_CLOSURE_TO_C_NAME))
     end
+
     @main_llvm_context : LLVM::Context
     @main_llvm_typer : LLVMTyper
     @main_module_info : ModuleInfo
