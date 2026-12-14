@@ -2566,6 +2566,7 @@ module Crystal
           end
         end
 
+        instance_type.mark_instantiated
         node.type = instance_type
       end
     end
@@ -2611,6 +2612,7 @@ module Crystal
         end
         node.type = @program.nil_type
       else
+        instance_type.mark_instantiated
         node.type = instance_type
       end
 

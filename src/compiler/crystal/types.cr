@@ -76,6 +76,31 @@ module Crystal
       false
     end
 
+    # Returns `false` if no value of this type can exist at runtime, because
+    # the program never creates an instance of it (nor of any type it covers).
+    #
+    # Only reference classes are tracked: an instance of a class comes into
+    # existence through the `allocate` or `pre_initialize` primitives, as a
+    # string literal, or through a pointer cast (see `#mark_instantiated`).
+    # Values of every other kind of type can exist without any of those, so
+    # they are always considered instantiable.
+    #
+    # The answer is only final once the semantic phase is over. Codegen uses
+    # it to skip the branches of a multidispatch that can never be taken.
+    def instantiable? : Bool
+      true
+    end
+
+    # Records that instances of this type might exist at runtime. If
+    # *subclasses* is `true` the same is recorded for all of its subclasses,
+    # including those not known yet.
+    #
+    # Wrapper types (pointers, static arrays, tuples, unions...) forward this
+    # to the types they hold, so that reinterpreting memory with a pointer cast
+    # marks every class that might be read out of that memory.
+    def mark_instantiated(subclasses : Bool = false) : Nil
+    end
+
     # Returns `true` if this is an extern C union (`extern?` will be `true` too)
     def extern_union?
       false
@@ -1242,6 +1267,14 @@ module Crystal
       end
     end
 
+    def instantiable? : Bool
+      including_types.try(&.instantiable?) != false
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      including_types.try &.mark_instantiated(subclasses)
+    end
+
     def filter_by_responds_to(name)
       including_types.try &.filter_by_responds_to(name)
     end
@@ -1335,6 +1368,34 @@ module Crystal
     end
   end
 
+  # Tracks whether instances of a class might exist at runtime.
+  # See `Type#instantiable?`.
+  module InstantiationTracking
+    @instantiated = false
+
+    # Whether every subclass of this type must be considered instantiated too.
+    getter? subclasses_instantiated = false
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      @instantiated = true
+      @subclasses_instantiated = true if subclasses
+    end
+
+    def instantiable? : Bool
+      return true if @instantiated || struct?
+
+      ancestor = superclass
+      while ancestor
+        if ancestor.is_a?(InstantiationTracking) && ancestor.subclasses_instantiated?
+          return true
+        end
+        ancestor = ancestor.superclass
+      end
+
+      false
+    end
+  end
+
   # A non-generic class type, like String.
   class NonGenericClassType < ClassType
     include InstanceVarContainer
@@ -1355,6 +1416,8 @@ module Crystal
         virtual_type!
       end
     end
+
+    include InstantiationTracking
 
     def virtual_type!
       @virtual_type ||= VirtualType.new(program, self)
@@ -2007,6 +2070,14 @@ module Crystal
       end
     end
 
+    def instantiable? : Bool
+      including_types.try(&.instantiable?) != false
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      including_types.try &.mark_instantiated(subclasses)
+    end
+
     def to_s_with_options(io : IO, skip_union_parens : Bool = false, generic_args : Bool = true, codegen : Bool = false) : Nil
       super
       if generic_args
@@ -2190,6 +2261,7 @@ module Crystal
     include InstanceVarInitializerContainer
     include DefInstanceContainer
     include SubclassObservable
+    include InstantiationTracking
 
     property superclass : Type?
     getter subclasses = [] of Type
@@ -2320,6 +2392,14 @@ module Crystal
       end
     end
 
+    def instantiable? : Bool
+      including_types.try(&.instantiable?) != false
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      including_types.try &.mark_instantiated(subclasses)
+    end
+
     def filter_by_responds_to(name)
       including_types.try &.filter_by_responds_to(name)
     end
@@ -2344,6 +2424,14 @@ module Crystal
 
   # An instantiated pointer type, like Pointer(Int32).
   class PointerInstanceType < GenericClassInstanceType
+    def instantiable? : Bool
+      true
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      element_type.mark_instantiated(true)
+    end
+
     def var
       type_vars["T"]
     end
@@ -2383,6 +2471,14 @@ module Crystal
 
   # An instantiated static array type, like StaticArray(UInt8, 256)
   class StaticArrayInstanceType < GenericClassInstanceType
+    def instantiable? : Bool
+      true
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      element_type.mark_instantiated(true)
+    end
+
     def var
       type_vars["T"]
     end
@@ -2441,6 +2537,13 @@ module Crystal
 
   # An instantiated proc type like Proc(Int32, Char)
   class ProcInstanceType < GenericClassInstanceType
+    def instantiable? : Bool
+      true
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+    end
+
     getter arg_types : Array(Type)
     getter return_type : Type
 
@@ -2515,6 +2618,14 @@ module Crystal
 
   # An instantiated tuple type, like Tuple(Char, Int32).
   class TupleInstanceType < GenericClassInstanceType
+    def instantiable? : Bool
+      true
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      tuple_types.each &.mark_instantiated(subclasses)
+    end
+
     alias Index = Int32 | Range(Int32, Int32)
 
     getter tuple_types : Array(Type)
@@ -2637,6 +2748,14 @@ module Crystal
 
   # An instantiated named tuple type, like NamedTuple(x: Int32, y: Char).
   class NamedTupleInstanceType < GenericClassInstanceType
+    def instantiable? : Bool
+      true
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      entries.each &.type.mark_instantiated(subclasses)
+    end
+
     getter entries
 
     def initialize(program, @entries : Array(NamedArgumentType))
@@ -2746,6 +2865,14 @@ module Crystal
   end
 
   class ReferenceStorageType < GenericClassInstanceType
+    def instantiable? : Bool
+      true
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      reference_type.mark_instantiated(subclasses)
+    end
+
     getter reference_type : Type
 
     def initialize(program, @reference_type, generic_type, type_param)
@@ -2794,6 +2921,14 @@ module Crystal
   class TypeDefType < NamedType
     include DefInstanceContainer
 
+    def instantiable? : Bool
+      typedef.instantiable?
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      typedef.mark_instantiated(subclasses)
+    end
+
     getter typedef : Type
 
     def initialize(program, namespace, name, @typedef)
@@ -2818,6 +2953,14 @@ module Crystal
 
   # An alias type.
   class AliasType < NamedType
+    def instantiable? : Bool
+      remove_alias.instantiable?
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      remove_alias.mark_instantiated(subclasses)
+    end
+
     getter? value_processed = false
     property! aliased_type : Type
     getter? simple
@@ -3214,6 +3357,14 @@ module Crystal
 
   # Base class for instantiated union types.
   abstract class UnionType < Type
+    def instantiable? : Bool
+      union_types.any? &.instantiable?
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      union_types.each &.mark_instantiated(subclasses)
+    end
+
     include MultiType
 
     getter union_types : Array(Type)
@@ -3475,6 +3626,20 @@ module Crystal
     include MultiType
     include DefInstanceContainer
     include VirtualTypeLookup
+
+    def instantiable? : Bool
+      return true if struct?
+
+      each_concrete_type do |type|
+        return true if type.instantiable?
+      end
+
+      false
+    end
+
+    def mark_instantiated(subclasses : Bool = false) : Nil
+      base_type.mark_instantiated(true)
+    end
     include InstanceVarContainer
     include ClassVarContainer
 

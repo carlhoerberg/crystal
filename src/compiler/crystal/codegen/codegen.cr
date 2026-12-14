@@ -277,6 +277,25 @@ module Crystal
     @fun_types : Hash({LLVM::Module, String}, LLVM::Type)
     @sret_value : LLVM::Value?
     @cant_pass_closure_to_c_exception_call : Call?
+
+    # Caches `Type#instantiable?`, which is final by the time codegen starts
+    @instantiable_cache = {} of Type => Bool
+
+    # Whether dispatch branches for types that are never instantiated are
+    # skipped. Can be turned off with `-Dwithout_dispatch_dce`.
+    getter? dispatch_dce : Bool do
+      !@program.has_flag?("without_dispatch_dce") && !types_code_lazily?
+    end
+
+    # With a standard library that lacks the raise helper funs, codegen types
+    # the fallback `raise` calls on demand. Those can create instances of
+    # types after dispatches on them were generated, so in that case the set
+    # of instantiated types isn't known upfront.
+    private def types_code_lazily?
+      return false unless @program.has_def?("raise")
+
+      !(typed_fun?(@main_mod, RAISE_CAST_FAILED_NAME) && typed_fun?(@main_mod, RAISE_CLOSURE_TO_C_NAME))
+    end
     @main_llvm_context : LLVM::Context
     @main_llvm_typer : LLVMTyper
     @main_module_info : ModuleInfo

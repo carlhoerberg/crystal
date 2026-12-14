@@ -220,6 +220,8 @@ module Crystal
       static_array.can_be_stored = false
 
       types["String"] = string = @string = NonGenericClassType.new self, self, "String", reference
+      # String literals create instances without going through `allocate`
+      string.mark_instantiated
       string.declare_instance_var("@bytesize", int32)
       string.declare_instance_var("@length", int32)
       string.declare_instance_var("@c", uint8)

@@ -482,6 +482,12 @@ module Crystal
         end
       end
 
+      # Reinterpreting memory can produce instances that were never allocated
+      # as far as the compiler can tell
+      if obj_type && (obj_type.pointer? || to_type.pointer?)
+        to_type.mark_instantiated(subclasses: true)
+      end
+
       @upcast = false
 
       if obj_type && !(obj_type.pointer? || to_type.pointer?)
@@ -545,6 +551,12 @@ module Crystal
         if to_type_instance_type.is_a?(GenericType)
           raise "can't cast #{obj_type} to #{to_type_instance_type}"
         end
+      end
+
+      # Reinterpreting memory can produce instances that were never allocated
+      # as far as the compiler can tell
+      if obj_type && (obj_type.pointer? || to_type.pointer?)
+        to_type.mark_instantiated(subclasses: true)
       end
 
       @upcast = false

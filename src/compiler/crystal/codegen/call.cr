@@ -396,6 +396,11 @@ class Crystal::CodeGenVisitor
       Phi.open(self, node, old_needs_value) do |phi|
         # Iterate all defs and check if any match the current types, given their ids (obj_type_id and arg_type_ids)
         target_defs.each do |a_def|
+          # No instance of the types this def is for is ever created, so the
+          # branch can never be taken. Not generating it also means the def
+          # (and whatever only it calls) might not be generated at all.
+          next if dispatch_dce? && unreachable_dispatch_target?(node, a_def, check_owner: !!obj_type_id && !is_super)
+
           result = nil
           if obj_type_id && !is_super
             # If owner is not passed then it cannot possibly affect dispatch,
@@ -444,6 +449,24 @@ class Crystal::CodeGenVisitor
     end
 
     @needs_value = old_needs_value
+  end
+
+  # Returns `true` if the dispatch branch for *a_def* can never be taken
+  # because no value of its owner type, or of one of its argument types, can
+  # exist at runtime. See `Type#instantiable?`.
+  private def unreachable_dispatch_target?(node, a_def, check_owner)
+    return true if check_owner && !instantiable?(a_def.owner)
+
+    node.args.each_with_index do |node_arg, i|
+      next if node_arg.supports_autocast?(!@program.has_flag?("no_number_autocast"))
+      return true unless instantiable?(a_def.args[i].type)
+    end
+
+    false
+  end
+
+  private def instantiable?(type : Type) : Bool
+    @instantiable_cache.put_if_absent(type) { type.instantiable? }
   end
 
   def codegen_call(node, target_def, self_type, call_args)
